@@ -1323,6 +1323,7 @@ function buildCardEl(card) {
       card.completed = !card.completed;
       save();
       renderBoard();
+      renderProjectProgress();
     }
   });
   
@@ -1333,6 +1334,7 @@ function buildCardEl(card) {
       card.completed = !card.completed;
       save();
       renderBoard();
+      renderProjectProgress();
     });
   }
   
