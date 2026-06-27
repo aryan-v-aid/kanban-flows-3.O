@@ -1,5 +1,5 @@
-﻿/**
- * KanbanFlow v2 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â App Logic
+/**
+ * KanbanFlow v2 ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â App Logic
  * - IndexedDB persistence (no localStorage)
  * - Custom in-app modal (no browser prompt())
  * - Custom tags (create/delete your own, pick from task dialog)
@@ -254,6 +254,7 @@ const emptyState          = $('empty-state');
 
 // Horizontal scroll for Kanban boards using mouse wheel
 boardArea.addEventListener('wheel', (e) => {
+  if (e.target.closest('.column-cards')) return; // Let columns scroll natively
   if (e.deltaY !== 0 && e.deltaX === 0) {
     e.preventDefault();
     boardArea.scrollLeft += e.deltaY;
@@ -354,13 +355,13 @@ let inputModalResolve = null;
 /**
  * Show the custom input modal.
  * @param {object} opts
- * @param {string} opts.title       ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â modal heading
- * @param {string} [opts.subtitle]  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â optional hint text
+ * @param {string} opts.title       â€” modal heading
+ * @param {string} [opts.subtitle]  â€” optional hint text
  * @param {string} [opts.placeholder]
  * @param {string} [opts.defaultValue]
- * @param {string} [opts.confirmLabel]  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â button label, default "Create"
- * @param {string} [opts.iconType]  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â 'board' | 'column'
- * @returns {Promise<string|null>}  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â trimmed value or null if cancelled
+ * @param {string} [opts.confirmLabel]  â€” button label, default "Create"
+ * @param {string} [opts.iconType]  â€” 'board' | 'column'
+ * @returns {Promise<string|null>}  â€” trimmed value or null if cancelled
  */
 function showInputModal({ title, subtitle, placeholder = '', defaultValue = '', confirmLabel = 'Create', iconType = 'board' }) {
   // Build icon
@@ -608,7 +609,7 @@ function renderSidebar() {
     item.addEventListener('click', e => { if (!e.target.closest('.board-action-btn')) switchProject(project.id); });
     item.querySelector('.board-action-btn.rename').addEventListener('click', async e => {
       e.stopPropagation();
-      const newName = await showInputModal({ title: 'Rename Project', placeholder: 'Project nameÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦', defaultValue: project.name, confirmLabel: 'Rename', iconType: 'board' });
+      const newName = await showInputModal({ title: 'Rename Project', placeholder: 'Project nameâ€¦', defaultValue: project.name, confirmLabel: 'Rename', iconType: 'board' });
       if (!newName) return;
       project.name = newName;
       save();
@@ -1216,7 +1217,7 @@ function showQuickAdd(colEl, board, col) {
   const wrap = document.createElement('div');
   wrap.className = 'quick-add-wrap';
   wrap.innerHTML = `
-    <textarea class="quick-add-input" placeholder="Card titleÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ (Enter to add)" rows="2" maxlength="200"></textarea>
+    <textarea class="quick-add-input" placeholder="Card titleâ€¦ (Enter to add)" rows="2" maxlength="200"></textarea>
     <div class="quick-add-actions">
       <button class="btn-primary btn-sm">Add</button>
       <button class="btn-ghost btn-sm">Cancel</button>
@@ -1292,13 +1293,6 @@ function buildCardEl(card) {
       <div class="task-card-labels" style="flex:1;">${tagsHtml}</div>
       <div style="display:flex; gap:6px; align-items:center;">
         ${doneBtnHtml}
-        <div class="task-peek-icon" onclick="event.stopPropagation()">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          <div class="task-peek-popover">
-            <strong>${escHtml(card.title)}</strong>
-            ${card.description ? `<p>${escHtml(card.description)}</p>` : ''}
-          </div>
-        </div>
       </div>
     </div>
   `;
@@ -1320,10 +1314,14 @@ function buildCardEl(card) {
       ${card.description ? `<div class="task-card-desc">${escHtml(card.description)}</div>` : ''}
     </div>
     ${metaItems.length ? `<div class="task-card-footer"><div class="task-card-meta">${metaItems.join('')}</div></div>` : ''}
+    <div class="task-peek-popover">
+      <strong>${escHtml(card.title)}</strong>
+      ${card.description ? `<p>${escHtml(card.description)}</p>` : ''}
+    </div>
   `;
   let clickTimer = null;
   cardEl.addEventListener('click', (e) => {
-    if (e.target.closest('button') || e.target.closest('.task-peek-icon')) return;
+    if (e.target.closest('button')) return;
     
     if (e.detail === 1) {
       clickTimer = setTimeout(() => {
@@ -1489,7 +1487,7 @@ linkUrlInput.addEventListener('keydown', e => { if (e.key === 'Enter') addLinkBt
 function renderDialogImages() {
   imagesGrid.innerHTML = '';
   const totalBytes = (dialogDraft.images||[]).reduce((s,img) => s + img.length*0.75, 0);
-  imageNote.textContent = dialogDraft.images?.length ? `${dialogDraft.images.length} image(s) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ~${formatBytes(totalBytes)}` : '';
+  imageNote.textContent = dialogDraft.images?.length ? `${dialogDraft.images.length} image(s) ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ~${formatBytes(totalBytes)}` : '';
   (dialogDraft.images||[]).forEach((imgData, idx) => {
     const item = document.createElement('div');
     item.className = 'image-item';
@@ -1510,7 +1508,7 @@ function renderDialogImages() {
 function processImageFiles(files) {
   Array.from(files).forEach(file => {
     if (!file.type.startsWith('image/')) return;
-    if (file.size > MAX_IMAGE_BYTES) showToast(`"${file.name}" is large (${formatBytes(file.size)}) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â may use significant storage.`, 'warning', 5000);
+    if (file.size > MAX_IMAGE_BYTES) showToast(`"${file.name}" is large (${formatBytes(file.size)}) ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â may use significant storage.`, 'warning', 5000);
     const reader = new FileReader();
     reader.onload = e => { if (!dialogDraft.images) dialogDraft.images=[]; dialogDraft.images.push(e.target.result); renderDialogImages(); };
     reader.readAsDataURL(file);
@@ -1605,7 +1603,7 @@ importFile.addEventListener('change', async e => {
     save();
     renderAll();
     showToast(`Imported ${imported.boards.length} board(s)!`, 'success');
-  } catch { showToast('Import failed ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â invalid JSON.', 'error'); }
+  } catch { showToast('Import failed ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â invalid JSON.', 'error'); }
   importFile.value = '';
 });
 
@@ -2022,3 +2020,4 @@ async function init() {
 }
 
 init().catch(console.error);
+

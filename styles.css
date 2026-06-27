@@ -621,6 +621,7 @@ body {
 
 /* ============ TASK CARDS ============ */
 .task-card {
+  position: relative;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-md);
@@ -668,24 +669,10 @@ body {
 .task-card.filtered-hidden { display: none; }
 
 /* ============ TASK PEEK POPOVER ============ */
-.task-peek-icon {
-  position: relative;
-  display: flex;
-  align-items: center;
-  color: var(--text-muted);
-  cursor: help;
-  padding: 2px;
-  border-radius: 4px;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-.task-peek-icon:hover {
-  color: var(--neon-cyan);
-  background: rgba(0, 229, 255, 0.1);
-}
 .task-peek-popover {
   position: absolute;
   top: 100%;
-  right: -8px;
+  left: 50%;
   margin-top: 6px;
   width: 260px;
   background: var(--bg-surface);
@@ -696,15 +683,24 @@ body {
   z-index: 1000;
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-  transform: translateY(4px);
+  transition: opacity var(--transition-fast) 0.3s, transform var(--transition-fast) 0.3s, visibility var(--transition-fast) 0.3s;
+  transform: translateX(-50%) translateY(4px);
   pointer-events: none;
-  text-align: left;
 }
-.task-peek-icon:hover .task-peek-popover {
+.task-peek-popover::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 6px solid var(--neon-cyan);
+}
+.task-card:hover .task-peek-popover {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  transform: translateX(-50%) translateY(0);
 }
 .task-peek-popover strong {
   display: block;

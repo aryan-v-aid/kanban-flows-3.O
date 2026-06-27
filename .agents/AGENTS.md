@@ -1,0 +1,1 @@
+- Do not run git push unless the user explicitly requests or says 'ok' to push.
