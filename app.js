@@ -1256,11 +1256,9 @@ function showQuickAdd(colEl, board, col) {
 
 function buildCardEl(card) {
   const cardEl = document.createElement('div');
-  const project = getActiveProject();
-  const isLongTerm = project && project.type === 'long';
   
   cardEl.className = 'task-card';
-  if (isLongTerm && card.completed) {
+  if (card.completed) {
     cardEl.classList.add('task-card-completed');
   }
   cardEl.dataset.id = card.id;
@@ -1279,14 +1277,11 @@ function buildCardEl(card) {
       }).join('')
     : '';
 
-  let doneBtnHtml = '';
-  if (isLongTerm) {
-    doneBtnHtml = `
-      <button class="task-done-btn ${card.completed ? 'completed' : ''}" title="Mark as Done">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-      </button>
-    `;
-  }
+  const doneBtnHtml = `
+    <button class="task-done-btn ${card.completed ? 'completed' : ''}" title="Mark as Done">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+    </button>
+  `;
 
   const headerHtml = `
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -1314,10 +1309,6 @@ function buildCardEl(card) {
       ${card.description ? `<div class="task-card-desc">${escHtml(card.description)}</div>` : ''}
     </div>
     ${metaItems.length ? `<div class="task-card-footer"><div class="task-card-meta">${metaItems.join('')}</div></div>` : ''}
-    <div class="task-peek-popover">
-      <strong>${escHtml(card.title)}</strong>
-      ${card.description ? `<p>${escHtml(card.description)}</p>` : ''}
-    </div>
   `;
   let clickTimer = null;
   cardEl.addEventListener('click', (e) => {
@@ -1329,24 +1320,20 @@ function buildCardEl(card) {
       }, 200);
     } else if (e.detail === 2) {
       clearTimeout(clickTimer);
-      if (isLongTerm) {
-        card.completed = !card.completed;
-        save();
-        renderBoard();
-      }
+      card.completed = !card.completed;
+      save();
+      renderBoard();
     }
   });
   
-  if (isLongTerm) {
-    const doneBtn = cardEl.querySelector('.task-done-btn');
-    if (doneBtn) {
-      doneBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        card.completed = !card.completed;
-        save();
-        renderBoard();
-      });
-    }
+  const doneBtn = cardEl.querySelector('.task-done-btn');
+  if (doneBtn) {
+    doneBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      card.completed = !card.completed;
+      save();
+      renderBoard();
+    });
   }
   
   return cardEl;
