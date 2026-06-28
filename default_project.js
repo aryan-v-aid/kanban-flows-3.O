@@ -1,4 +1,4 @@
-﻿{
+window.DEFAULT_PROJECT_DATA = ﻿{
   "projects": [
     {
       "id": "mqu4ub06um8uo",
@@ -64070,3 +64070,4 @@
     }
   ]
 }
+;

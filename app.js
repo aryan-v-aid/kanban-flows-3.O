@@ -142,6 +142,44 @@ async function loadState() {
     const saved = await dbGet(STATE_KEY);
     if (saved) state = { ...defaultState(), ...saved };
     if (!Array.isArray(state.customTags)) state.customTags = [];
+    
+    // Cleanup any corrupted empty projects that got stuck during the bug
+    state.projects = state.projects.filter(p => p.boards && p.boards.length > 0);
+
+    // Inject example project if entirely empty
+    if (state.projects.length === 0) {
+      if (typeof window !== 'undefined' && window.DEFAULT_PROJECT_DATA) {
+        state = { ...defaultState(), ...window.DEFAULT_PROJECT_DATA };
+      } else {
+        const exampleProject = {
+          id: "proj_example123",
+          name: "Example Project",
+          type: "short",
+          boards: [{
+            id: "board_example123",
+            name: "Development Workflow",
+            columns: [
+              { id: "col_todo", name: "To Do", cards: [{ id: "card_1", title: "Setup Database", description: "Initialize Postgres.", labels: [], assignee: "", subtasks: [] }, { id: "card_2", title: "Design API", description: "Create swagger docs.", labels: [], assignee: "", subtasks: [] }] },
+              { id: "col_inprog", name: "In Progress", cards: [{ id: "card_3", title: "User Authentication", description: "Implement JWT.", labels: [], assignee: "", subtasks: [] }] },
+              { id: "col_done", name: "Done", cards: [] }
+            ]
+          }]
+        };
+        state.projects.push(exampleProject);
+        state.activeProjectId = exampleProject.id;
+        state.activeBoardId = exampleProject.boards[0].id;
+      }
+    } else {
+      // Ensure active IDs are valid
+      if (!state.projects.find(p => p.id === state.activeProjectId)) {
+        state.activeProjectId = state.projects[0].id;
+      }
+      const p = getActiveProject();
+      if (p && !p.boards.find(b => b.id === state.activeBoardId)) {
+        state.activeBoardId = p.boards[0].id;
+      }
+    }
+    save(); // Save the cleaned/seeded data
   } catch (e) {
     console.error('Failed to load state:', e);
   }
@@ -1666,7 +1704,8 @@ if (aiCancelGenBtn) {
   aiCancelGenBtn.addEventListener('click', () => {
     if (aiAbortController) aiAbortController.abort();
     isAIGenerating = false;
-    aiLoadingOverlay.style.display = 'none';
+      stopAIAnimation();
+      aiLoadingOverlay.style.display = 'none';
     showToast('AI Generation Cancelled.', 'info');
   });
 }
@@ -1802,6 +1841,127 @@ function syncStreamedData(parsedData, isLongTerm, targetBoardIndex = null) {
 }
 
 
+
+let aiTypingTimer, aiPhaseTimer;
+
+function startAIAnimation() {
+  const typedEl    = document.getElementById("typed");
+  const progFill   = document.getElementById("prog-fill");
+  const progLabel  = document.getElementById("prog-label");
+  const progPct    = document.getElementById("prog-pct");
+  const chipsRow   = document.getElementById("chips");
+  const dots       = [0,1,2,3,4].map(i => document.getElementById("sd" + i));
+  
+  if (!typedEl) return;
+
+  clearTimeout(aiTypingTimer);
+  clearTimeout(aiPhaseTimer);
+  if(chipsRow) chipsRow.innerHTML = "";
+  
+  const dashWords = [];
+  state.projects.forEach(p => {
+    if (p.name) dashWords.push(p.name);
+    if (p.boards) p.boards.forEach(b => {
+      if (b.name) dashWords.push(b.name);
+    });
+  });
+  getAllTags().forEach(t => { if (t.name) dashWords.push(t.name); });
+  
+  const defaultWords = [
+    "context retrieved", "reasoning complete", "draft ready", "review done", 
+    "generating", "analyzing", "compiling", "fetching data", "synchronizing", 
+    "parsing data", "structuring board", "applying tags", "processing"
+  ];
+  
+  const originalWordPool = dashWords.length > 0 ? dashWords : defaultWords;
+  let wordPool = [...originalWordPool];
+
+  const aiPhases = [
+    { text: "Reading your request",      pct: 10, label: "Parsing input…",    hasChip: false, step: 0 },
+    { text: "Retrieving context",        pct: 28, label: "Gathering context…", hasChip: true,  step: 1 },
+    { text: "Reasoning through ideas",   pct: 46, label: "Thinking…",          hasChip: true,  step: 2 },
+    { text: "Drafting the response",     pct: 64, label: "Drafting…",          hasChip: true,  step: 3 },
+    { text: "Polishing output",          pct: 82, label: "Polishing…",         hasChip: true,  step: 4 },
+    { text: "Almost there…",             pct: 96, label: "Finalizing…",        hasChip: false, step: 4 },
+  ];
+
+  function typeText(text, cb) {
+    clearTimeout(aiTypingTimer);
+    if(typedEl) typedEl.textContent = "";
+    let i = 0;
+    (function step() {
+      if(typedEl) typedEl.textContent = text.slice(0, ++i);
+      if (i < text.length) aiTypingTimer = setTimeout(step, 36);
+      else if (cb) cb();
+    })();
+  }
+
+  function addChip(chipText) {
+    if (!chipText || !chipsRow) return;
+    const el = document.createElement("div");
+    el.className = "chip";
+    el.textContent = chipText;
+    chipsRow.appendChild(el);
+    if (chipsRow.children.length > 4) {
+      chipsRow.removeChild(chipsRow.firstChild);
+    }
+  }
+
+  function updateDots(active) {
+    dots.forEach((d, i) => {
+      if(!d) return;
+      d.classList.remove("active", "done");
+      if (i < active) d.classList.add("done");
+      else if (i === active) d.classList.add("active");
+    });
+  }
+
+  function runPhase(idx) {
+    if (idx >= aiPhases.length) { 
+      idx = 0; 
+      // User specifically requested NO clearing of bubbles (indefinite accumulation)
+      // if(chipsRow) chipsRow.innerHTML = ""; 
+    }
+    
+    const p = aiPhases[idx];
+    
+    let chipText = null;
+    if (p.hasChip) {
+      if (!window.usedAIWords) window.usedAIWords = new Set();
+      
+      let availableLive = (window.liveAIWords || []).filter(w => !window.usedAIWords.has(w));
+      let currentPool = availableLive.length > 0 ? availableLive : wordPool.filter(w => !window.usedAIWords.has(w));
+      
+      if (currentPool.length === 0) {
+          window.usedAIWords.clear();
+          currentPool = (window.liveAIWords && window.liveAIWords.length > 0) ? window.liveAIWords : originalWordPool;
+      }
+      
+      const r = Math.floor(Math.random() * currentPool.length);
+      const chosenWord = currentPool[r];
+      window.usedAIWords.add(chosenWord);
+      chipText = "✓ " + chosenWord;
+    }
+    
+    typeText(p.text, () => addChip(chipText));
+    
+    if (progFill) progFill.style.width = p.pct + "%";
+    if (progLabel) progLabel.textContent = p.label;
+    if (progPct) progPct.textContent   = p.pct + "%";
+    updateDots(p.step);
+    
+    const delay = idx === aiPhases.length - 1 ? 2200 : 1700 + Math.random() * 700;
+    aiPhaseTimer = setTimeout(() => runPhase(idx + 1), delay);
+  }
+
+  runPhase(0);
+}
+
+function stopAIAnimation() {
+  clearTimeout(aiTypingTimer);
+  clearTimeout(aiPhaseTimer);
+}
+
 async function generateBoardWithAI(prompt, isLongTerm, attempt = 1) {
   if (attempt === 1) {
     if (isAIGenerating) {
@@ -1809,26 +1969,11 @@ async function generateBoardWithAI(prompt, isLongTerm, attempt = 1) {
       return;
     }
     isAIGenerating = true;
+    window.liveAIWords = [];
+    window.usedAIWords = new Set();
     aiLoadingOverlay.style.display = 'flex';
     
-    // Add hacker stream UI
-    let streamUI = document.getElementById('ai-stream-text');
-    if (!streamUI) {
-      streamUI = document.createElement('div');
-      streamUI.id = 'ai-stream-text';
-      streamUI.style.marginTop = '20px';
-      streamUI.style.fontFamily = 'monospace';
-      streamUI.style.color = '#00ffb3';
-      streamUI.style.fontSize = '12px';
-      streamUI.style.maxHeight = '150px';
-      streamUI.style.overflow = 'hidden';
-      streamUI.style.width = '100%';
-      streamUI.style.whiteSpace = 'pre-wrap';
-      streamUI.style.opacity = '0.8';
-      streamUI.style.textAlign = 'left';
-      aiLoadingOverlay.firstElementChild.appendChild(streamUI);
-    }
-    streamUI.textContent = '';
+    startAIAnimation();
   } else {
     document.getElementById('ai-retry-widget').style.display = 'flex';
   }
@@ -1842,7 +1987,7 @@ async function generateBoardWithAI(prompt, isLongTerm, attempt = 1) {
     let selectedModel = validModels.find(m => m.name.includes('flash')) || validModels.find(m => m.name.includes('pro')) || validModels[0];
     const modelName = selectedModel.name;
 
-        let systemInstruction = "";
+    let systemInstruction = "";
     if (isLongTerm) {
       systemInstruction = `You are a world-class expert project manager and domain specialist. Given a long-term task spanning weeks or months, you must generate a highly robust, factually accurate, and detailed sequential timeline broken down into weekly boards. Generate all boards fully and completely from start to finish in a single comprehensive output.
 Do NOT provide generic or vague steps. Use actual methodologies, technical tools, specific metrics, and real-world strategies. Include daily recurring tasks where appropriate.
@@ -1889,7 +2034,8 @@ Task: ` + prompt;
       headers: { 'Content-Type': 'application/json' },
       signal: aiAbortController.signal,
       body: JSON.stringify({
-        contents: [{ parts: [{ text: systemInstruction }] }]
+        contents: [{ parts: [{ text: systemInstruction }] }],
+        generationConfig: { maxOutputTokens: 8192 }
       })
     });
 
@@ -1914,59 +2060,123 @@ Task: ` + prompt;
             const textPart = dataObj.candidates?.[0]?.content?.parts?.[0]?.text || '';
             rawText += textPart;
             
-            const streamUI = document.getElementById('ai-stream-text');
-            if (streamUI) {
-               streamUI.textContent = rawText.slice(-300);
-            }
-            
             if (typeof JSONRepair !== 'undefined') {
               try {
-                let toParse = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+                let toParse = rawText.replace(/\x60\x60\x60json/gi, '').replace(/\x60\x60\x60/g, '').trim();
                 const repaired = JSONRepair.jsonrepair(toParse);
                 const parsed = JSON.parse(repaired);
+                
+                let liveWords = [];
+                if (parsed.boards) {
+                   parsed.boards.forEach(b => {
+                      if (b.name) liveWords.push(b.name);
+                      if (b.columns) b.columns.forEach(c => {
+                         if (c.name) liveWords.push(c.name);
+                         if (c.tasks) c.tasks.forEach(card => {
+                            if (card.title) liveWords.push(card.title);
+                            if (card.tags) card.tags.forEach(l => liveWords.push(l.name || l));
+                         });
+                         // fallback to older schema keys if they appear
+                         if (c.cards) c.cards.forEach(card => {
+                            if (card.title) liveWords.push(card.title);
+                            if (card.labels) card.labels.forEach(l => liveWords.push(l.name || l));
+                         });
+                      });
+                   });
+                } else {
+                    if (parsed.projectName) liveWords.push(parsed.projectName);
+                    if (parsed.columns) parsed.columns.forEach(c => {
+                       if (c.name) liveWords.push(c.name);
+                       if (c.tasks) c.tasks.forEach(card => {
+                           if (card.title) liveWords.push(card.title);
+                           if (card.tags) card.tags.forEach(l => liveWords.push(l.name || l));
+                       });
+                       if (c.cards) c.cards.forEach(card => {
+                           if (card.title) liveWords.push(card.title);
+                           if (card.labels) card.labels.forEach(l => liveWords.push(l.name || l));
+                       });
+                    });
+                }
+                
+                if (liveWords.length > 0) {
+                   const filtered = liveWords.filter(w => {
+                       if (!w || typeof w !== 'string') return false;
+                       const trim = w.trim();
+                       if (trim.length < 3) return false;
+                       if (/^(day|week|month|year|phase|step)\b/i.test(trim)) return false;
+                       return true;
+                   });
+                   window.liveAIWords = [...new Set(filtered)];
+                }
+                
                 syncStreamedData(parsed, isLongTerm);
               } catch(e) {
                 // Ignore incomplete parse errors
               }
             }
-          } catch(e) {}
+          } catch(e) {
+             console.error("Chunk parse error", e);
+          }
         }
       }
     }
-
-    let toParse = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-    if (typeof JSONRepair !== 'undefined') {
-       try { toParse = JSONRepair.jsonrepair(toParse); } catch(e){}
-    }
+    
+    let finalToParse = rawText.replace(/\x60\x60\x60json/gi, '').replace(/\x60\x60\x60/g, '').trim();
+    let finalResult;
     try {
-      const finalResult = JSON.parse(toParse);
+      if (typeof JSONRepair !== 'undefined') {
+        const repaired = JSONRepair.jsonrepair(finalToParse);
+        finalResult = JSON.parse(repaired);
+      } else {
+        finalResult = JSON.parse(finalToParse);
+      }
       syncStreamedData(finalResult, isLongTerm);
     } catch(e) {
       console.error("Final parse failed", e);
     }
 
     isAIGenerating = false;
+    stopAIAnimation();
     aiLoadingOverlay.style.display = 'none';
     aiLoadingOverlay.style.backgroundColor = '';
     if (overlayModal) {
       overlayModal.style.transform = '';
       overlayModal.style.boxShadow = '';
     }
+    
+    save();
+    renderAll();
+    
     showToast('AI Board Generated successfully!', 'success');
 
   } catch (err) {
     if (err.name === 'AbortError') {
       console.log('AI Generation aborted by user.');
+      isAIGenerating = false;
       return;
     }
     console.error(`AI Generation Error (Attempt ${attempt}):`, err);
     if (attempt === 1) aiLoadingOverlay.style.display = 'none';
+    
+    // Stop animation explicitly so we can retry properly if needed
+    stopAIAnimation();
+    isAIGenerating = false;
+    
+    // If it's a bad request, do not retry, just fail and tell the user!
+    if (err.message.includes('HTTP 400')) {
+      showToast('API Error: Bad Request. Check your prompt or API key.', 'error', 8000);
+      return;
+    }
+
     if (attempt < 10) {
       document.getElementById('ai-retry-widget').style.display = 'flex';
-      setTimeout(() => generateBoardWithAI(prompt, isLongTerm, attempt + 1), 60000);
+      showToast('Network error, retrying in 60s...', 'error', 4000);
+      setTimeout(() => {
+         document.getElementById('ai-retry-widget').style.display = 'none';
+         generateBoardWithAI(prompt, isLongTerm, attempt + 1);
+      }, 60000);
     } else {
       document.getElementById('ai-retry-widget').style.display = 'none';
-      isAIGenerating = false;
       showToast('Failed to connect after 10 minutes.', 'error', 6000);
     }
   }
